@@ -8,6 +8,5 @@ export function useSite(): Site {
   useEffect(() => { getSite().then(setSite) }, [])
   return site
 }
-
 /** True while the backend is still waking up from sleep. */
 export const useWaking = () => useSyncExternalStore(subscribeWaking, isWaking)
