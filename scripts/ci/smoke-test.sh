@@ -114,9 +114,16 @@ wait_until "writefreely" 60 "$APP" app_ready
 # ── Seed content through the API, like the author would ──────────────────────────────────────
 json() { python3 -c 'import json,sys; print(json.load(sys.stdin)'"$1"')'; }
 login_body=$(python3 -c 'import json,sys; print(json.dumps({"alias":"ciadmin","pass":sys.argv[1]}))' "$ADMIN_PW")
-token=$(curl -fsS -X POST "$BASE/api/auth/login" -H 'Content-Type: application/json' -d "$login_body" | json "['data']['access_token']")
-auth=(-H "Authorization: Token $token" -H 'Content-Type: application/json')
-curl -fsS -o /dev/null "${auth[@]}" -X POST "$BASE/api/collections" -d '{"alias":"ci","title":"CI Publication"}'
+# WriteFreely v0.17.2 looks a token up with `token LIKE <16 raw bytes>`, and a byte 0x5c (the LIKE
+# escape character) makes a valid token fail to match itself: about 6% of logins return a token
+# that answers 401. Logging in again gives a fresh token. Upstream bug, so retry instead of failing.
+for try in 1 2 3 4 5; do
+  token=$(curl -fsS -X POST "$BASE/api/auth/login" -H 'Content-Type: application/json' -d "$login_body" | json "['data']['access_token']")
+  auth=(-H "Authorization: Token $token" -H 'Content-Type: application/json')
+  curl -fsS -o /dev/null "${auth[@]}" -X POST "$BASE/api/collections" -d '{"alias":"ci","title":"CI Publication"}' && break
+  [[ "$try" -lt 5 ]] || { echo "✗ could not create the collection after $try logins" >&2; exit 1; }
+  echo "… token rejected (try $try), logging in again"
+done
 curl -fsS -o /dev/null "${auth[@]}" -X POST "$BASE/api/collections/ci/posts" \
   -d '{"title":"Hello","body":"First page.\n\n<!-- pagebreak -->\n\nSecond page."}'
 echo "✓ seeded a collection and an essay"
