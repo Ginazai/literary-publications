@@ -52,19 +52,19 @@ wait_until() {
   local what=$1 tries=$2 watch=$3; shift 3
   for i in $(seq 1 "$tries"); do
     if [[ "$(docker inspect -f '{{.State.Running}}' "$watch" 2>/dev/null)" != "true" ]]; then
-      echo "✗ $what: container $watch is not running (see its logs below)" >&2
+      echo "[FAIL] $what: container $watch is not running (see its logs below)" >&2
       return 1
     fi
-    if "$@" >/dev/null 2>&1; then echo "✓ $what ready (try $i)"; return 0; fi
+    if "$@" >/dev/null 2>&1; then echo "[OK] $what ready (try $i)"; return 0; fi
     sleep 2
   done
-  echo "✗ timed out waiting for $what" >&2
+  echo "[FAIL] timed out waiting for $what" >&2
   return 1
 }
 
 app_ready() { curl -fsS --max-time 3 "$BASE/"; }
 
-# ── Private CA + server certificate whose SAN is the TiDB container's hostname ──────────────
+# -- Private CA + server certificate whose SAN is the TiDB container's hostname --
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=smoke-ca" \
   -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
   -keyout "$CERTS/ca-key.pem" -out "$CERTS/ca.pem" 2>/dev/null
@@ -85,12 +85,12 @@ docker network create "$NET" >/dev/null
 # A service started without its database settings must fail at once with a clear message (it once
 # ran for a while and died with "dial tcp :3306: connection refused").
 if out=$(docker run --rm -e DB_USER=x -e DB_PASSWORD=x "$WF_IMAGE" 2>&1); then
-  echo "✗ entrypoint started without DB_HOST" >&2; exit 1
+  echo "[FAIL] entrypoint started without DB_HOST" >&2; exit 1
 fi
-grep -q 'DB_HOST' <<<"$out" || { echo "✗ missing-variable message does not name DB_HOST: $out" >&2; exit 1; }
-echo "✓ entrypoint refuses to start without DB_HOST"
+grep -q 'DB_HOST' <<<"$out" || { echo "[FAIL] missing-variable message does not name DB_HOST: $out" >&2; exit 1; }
+echo "[OK] entrypoint refuses to start without DB_HOST"
 
-# ── Database ─────────────────────────────────────────────────────────────────────────────────
+# -- Database -------------------------------------------------------------------------------
 docker run -d --name "$DB" --network "$NET" -v "$CERTS:/certs:ro" "$TIDB_IMAGE" \
   --config=/certs/tidb.toml >/dev/null
 # The TiDB image has no mysql client, so use a throwaway client container. Standalone TiDB's root has no password.
@@ -102,7 +102,7 @@ CREATE USER 'wf'@'%' IDENTIFIED BY '$DB_PW' REQUIRE SSL;
 GRANT ALL ON writefreely.* TO 'wf'@'%';
 SQL
 
-# ── WriteFreely, configured exactly as render.yaml configures it ─────────────────────────────
+# -- WriteFreely, configured exactly as render.yaml configures it ----------------------------
 docker run -d --name "$APP" --network "$NET" -p "127.0.0.1:$PORT:10000" \
   -e DB_HOST="$DB" -e DB_PORT=4000 -e DB_USER=wf -e DB_PASSWORD="$DB_PW" -e DB_NAME=writefreely \
   -e DB_CA_CERT="$(cat "$CERTS/ca.pem")" -e PUBLIC_URL="$BASE" \
@@ -111,7 +111,7 @@ docker run -d --name "$APP" --network "$NET" -p "127.0.0.1:$PORT:10000" \
   "$WF_IMAGE" >/dev/null
 wait_until "writefreely" 60 "$APP" app_ready
 
-# ── Seed content through the API, like the author would ──────────────────────────────────────
+# -- Seed content through the API, like the author would -------------------------------------
 json() { python3 -c 'import json,sys; print(json.load(sys.stdin)'"$1"')'; }
 login_body=$(python3 -c 'import json,sys; print(json.dumps({"alias":"ciadmin","pass":sys.argv[1]}))' "$ADMIN_PW")
 # WriteFreely v0.17.2 looks a token up with `token LIKE <16 raw bytes>`, and a byte 0x5c (the LIKE
@@ -121,12 +121,12 @@ for try in 1 2 3 4 5; do
   token=$(curl -fsS -X POST "$BASE/api/auth/login" -H 'Content-Type: application/json' -d "$login_body" | json "['data']['access_token']")
   auth=(-H "Authorization: Token $token" -H 'Content-Type: application/json')
   curl -fsS -o /dev/null "${auth[@]}" -X POST "$BASE/api/collections" -d '{"alias":"ci","title":"CI Publication"}' && break
-  [[ "$try" -lt 5 ]] || { echo "✗ could not create the collection after $try logins" >&2; exit 1; }
-  echo "… token rejected (try $try), logging in again"
+  [[ "$try" -lt 5 ]] || { echo "[FAIL] could not create the collection after $try logins" >&2; exit 1; }
+  echo "[RETRY] token rejected (try $try), logging in again"
 done
 curl -fsS -o /dev/null "${auth[@]}" -X POST "$BASE/api/collections/ci/posts" \
   -d '{"title":"Hello","body":"First page.\n\n<!-- pagebreak -->\n\nSecond page."}'
-echo "✓ seeded a collection and an essay"
+echo "[OK] seeded a collection and an essay"
 
 check() {
   WF_URL="$BASE" WF_ALIASES=ci EXPECT_COMMIT="$COMMIT" \
@@ -134,7 +134,7 @@ check() {
 }
 echo "--- first start"; check
 
-# ── Second start: tables, admin and keys already exist (Render's normal steady state) ────────
+# -- Second start: tables, admin and keys already exist (Render's normal steady state) -------
 docker restart "$APP" >/dev/null
 sleep 2
 wait_until "writefreely after restart" 60 "$APP" app_ready
