@@ -2,7 +2,7 @@ import { ReactNode, useEffect, useMemo, useState } from 'react'
 import { BrowserRouter, Link, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import { ArrowRight } from '@phosphor-icons/react'
 import MiniSearch from 'minisearch'
-import { useSite } from './lib/site'
+import { useSite, useWaking } from './lib/site'
 import { Essay as EssayData, Publication, getPublications, loadedPublications, renderBody } from './lib/writefreely'
 import { excerpt } from './lib/excerpt'
 import { longDate, minutes } from './lib/format'
@@ -51,9 +51,14 @@ function Row({ essay, level }: { essay: EssayData; level: 'h3' | 'h4' }) {
   )
 }
 
+function WakeNote() {
+  return useWaking() ? <p className="wake-note" role="status">Waking the server after a quiet spell. This can take up to a minute.</p> : null
+}
+
 function Skeleton() {
   return (
     <div className="skeleton" role="status" aria-label="Loading posts">
+      <WakeNote />
       <div className="lead ledger"><span className="bar bar--title" /><span className="bar bar--meta" /><span className="bar bar--text" /></div>
       {[0, 1, 2].map(i => <div className="row ledger" key={i}><span className="bar bar--row" /><span className="bar bar--meta" /><span className="bar bar--text" /></div>)}
     </div>
@@ -66,7 +71,7 @@ function Catalog() {
   const site = useSite()
   useTitle(`Catalog · ${site.name}`)
   if (error) return <Notice title="The catalog could not be loaded">{error}</Notice>
-  if (!pubs) return <ul className="tiles skeleton" role="status" aria-label="Loading blogs">{[0, 1, 2].map(i => <li key={i}><span className="bar bar--tile" /></li>)}</ul>
+  if (!pubs) return <><WakeNote /><ul className="tiles skeleton" role="status" aria-label="Loading blogs">{[0, 1, 2].map(i => <li key={i}><span className="bar bar--tile" /></li>)}</ul></>
   return (
     <section className="catalog" aria-labelledby="catalog-title">
       <h2 id="catalog-title" className="contents-title">Catalog</h2>
@@ -150,7 +155,7 @@ function EssayPage() {
   const site = useSite()
   useTitle(essay ? `${essay.title} · ${site.name}` : site.name)
   if (error) return <Notice title="The post could not be loaded" back>{error}</Notice>
-  if (!pubs) return <div className="cover"><div className="book-skeleton" role="status" aria-label="Loading post" /></div>
+  if (!pubs) return <div className="cover"><WakeNote /><div className="book-skeleton" role="status" aria-label="Loading post" /></div>
   if (!essay) return <Notice title="Post not found" back>This link may be old. Go back to the full list.</Notice>
   const html = renderBody(essay.body)
   return (

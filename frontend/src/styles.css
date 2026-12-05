@@ -218,6 +218,7 @@ main:focus { outline: none; }
 .notice h2 { margin-bottom: .5rem; font: 600 2rem/1.1 var(--display); color: var(--heading); }
 .notice p { color: var(--muted); }
 .notice .textlink { margin-top: 1rem; }
+.wake-note { margin-bottom: 1.5rem; color: var(--muted); font-style: italic; }
 .skeleton .bar { display: block; height: 1.1rem; background: var(--skeleton); animation: breathe 2.2s cubic-bezier(.4, 0, .6, 1) infinite; }
 .skeleton .bar--title { grid-area: title; height: clamp(2.5rem, 5vw, 4.5rem); width: 70%; margin-bottom: 2rem; }
 .skeleton .bar--row { grid-area: title; height: 1.75rem; width: 60%; }

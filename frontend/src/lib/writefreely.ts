@@ -3,15 +3,31 @@ import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 
 import { Essay, kindOf, toEssay } from './post'
+import { fetchRetry } from './retry'
 export type { Essay }
 export interface Publication { alias: string; title: string; kind: string; essays: Essay[] }
 const BASE = (import.meta.env.VITE_WF_BASE as string) || '/wf'
 let cache: Promise<Publication[]> | null = null
 let loaded: Publication[] | null = null
 
+/** True while requests are being retried because the free-tier backend is still waking up. */
+let waking = false
+const listeners = new Set<() => void>()
+const setWaking = (v: boolean) => { if (waking !== v) { waking = v; listeners.forEach(l => l()) } }
+export const subscribeWaking = (l: () => void) => (listeners.add(l), () => { listeners.delete(l) })
+export const isWaking = () => waking
+
 async function getJson(path: string) {
   // WriteFreely answers the blog-info request with a redirect to the HTML page unless Accept is exactly this.
-  const res = await fetch(`${BASE}/${path}`, { headers: { Accept: 'application/json' } })
+  let res: Response
+  try {
+    res = await fetchRetry(
+      () => fetch(`${BASE}/${path}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(25_000) }),
+      { onWait: () => setWaking(true) },
+    )
+  } finally {
+    setWaking(false)
+  }
   if (!res.ok) throw new Error(`WriteFreely returned ${res.status} for ${path}`)
   if (!(res.headers.get('content-type') ?? '').includes('json')) throw new Error('Got a web page instead of JSON. Check that the /wf proxy points to your WriteFreely /api.')
   return res.json()
@@ -41,7 +57,7 @@ export function getSite(): Promise<Site> {
 }
 
 export function getPublications(): Promise<Publication[]> {
-  cache ??= Promise.all(ALIASES.map(loadPublication)).then(p => (loaded = p))
+  cache ??= Promise.all(ALIASES.map(loadPublication)).then(p => (loaded = p), e => { cache = null; throw e }) // don't cache a failure
   return cache
 }
 
